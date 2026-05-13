@@ -1,0 +1,52 @@
+# Build trees
+build/
+build-*/
+cmake-build-*/
+out/
+
+# CMake cache / generated
+CMakeCache.txt
+CMakeFiles/
+CMakeScripts/
+Testing/
+cmake_install.cmake
+install_manifest.txt
+compile_commands.json
+CTestTestfile.cmake
+_deps/
+
+# Compiled artifacts
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.so.*
+*.dylib
+*.dll
+*.exe
+*.pdb
+*.exp
+*.ilk
+
+# Emscripten cache
+.emscripten_cache/
+.emscripten_ports/
+
+# IDE / editor
+.vscode/
+.idea/
+.vs/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Host profile (may contain secrets)
+dev_profile.json
+
+# Python (for any local scratch)
+__pycache__/
+*.pyc
+.venv/
