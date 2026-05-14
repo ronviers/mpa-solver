@@ -1,0 +1,25 @@
+[build-system]
+requires = ["scikit-build-core>=0.9", "pybind11>=2.13"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "mpa_solver"
+version = "2.0.0"
+description = "MPA universal two-mode kernel solver — Python bindings"
+readme = "../../README.md"
+license = { file = "../../LICENSE" }
+requires-python = ">=3.9"
+dependencies = ["numpy>=1.24"]
+
+[tool.scikit-build]
+# Build from the repo root so the C++ library is in scope; the Python
+# module target lives in bindings/python/.
+cmake.source-dir = "../.."
+cmake.args = [
+  "-DMPA_SOLVER_BUILD_PYTHON=ON",
+  "-DMPA_SOLVER_BUILD_TESTS=OFF",
+  "-DMPA_SOLVER_BUILD_EXAMPLES=OFF",
+  "-DCMAKE_BUILD_TYPE=Release"
+]
+wheel.packages = []
+wheel.install-dir = "."

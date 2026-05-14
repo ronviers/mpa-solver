@@ -50,3 +50,5 @@ dev_profile.json
 __pycache__/
 *.pyc
 .venv/
+*.egg-info/
+.pytest_cache/

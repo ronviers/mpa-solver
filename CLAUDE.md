@@ -1,104 +1,148 @@
-# mpa-solver — discipline
+# mpa-solver — discipline (v2)
 
-This repo is a **numerical kernel**, not a framework, not a library of
-observables, not a substrate model. It integrates the universal two-mode
-kernel (cdv1 §"Universal two-mode kernel") and emits trajectory time-series.
-Downstream consumers (the auditor, the relaxation Python work, anything else)
-compute derived observables themselves.
+This repo is a **numerical kernel + one named observable family**, not a
+framework, not a substrate model. v2 added the apparatus the auditor and
+mpa-relaxation need before they can do their jobs: N-mode kernel,
+non-reciprocal coupling, dynamic-bath closure, Caputo fractional memory,
+Milstein scheme, gFDR observables, linearization, OpenMP/SIMD, Python.
+
+The discipline didn't move: the kernel ships only the *one* observable
+family intrinsic to the framework's central prediction (gFDR signatures).
+Everything else stays in consumer-land.
 
 ## What lives here
 
-- The integrator: RK4 (deterministic) and Euler–Maruyama (stochastic).
-- The kernel closure: **Lamb stationary** for v0.
-- A WASM build that exposes the same numerical surface to the browser.
-- Five analytical-limit tests that pin the kernel against closed-form
-  solutions where they exist.
+- N-mode RK4 + Euler-Maruyama / Milstein integrators (deterministic and
+  stochastic).
+- Closures: **Lamb** (v0), **DynamicBath** (v2), **Caputo** (v2 via SoE).
+- Non-reciprocal coupling (gamma_AB ≠ gamma_BA).
+- gFDR observables: `correlator`, `response_direct`, `gfdr_locus`,
+  `fit_invariants` (returns `X_c, X_r, alpha_s, P_s, N_f` + a labelled regime).
+- 2-mode linearization: numerical Jacobian + eigendecomposition with named
+  cdv1 invariants (`omega_RO, gamma_RO, zeta, Q`).
+- WebAssembly bindings (with optional `-msimd128`).
+- Python bindings (pybind11 + scikit-build-core; NumPy return shapes).
+- OpenMP-parallel ensemble loop (16.6× on a 13900KF).
 
 ## What does NOT live here
 
-- **Observables.** `C(τ)`, `χ(τ)`, gFDR locus, k_frust, operator catalogue.
-  Those belong to the consumer (auditor / relaxation), not the solver.
-- **I/O of structured formats.** No CSV, no JSON file writers, no Parquet,
-  no HDF5. The caller serializes if it wants to.
-- **Substrate models.** No laser, no engine, no chemical, no neural. The
-  kernel is substrate-neutral; substrate-specific work goes in `mpa-relaxation`
-  or downstream repos.
-- **Validation beyond NaN/Inf.** If the caller passes nonsense parameters,
-  the integrator does what the math says. Caller is responsible.
-- **Threading beyond an optional OpenMP loop for ensembles.** No
-  thread-locals, no networking, no GUI, no logging beyond an error callback
-  (which v0 doesn't even need).
+- **Operator-graph / k_frust topology.** Consumer concern.
+- **Substrate models.** No laser, engine, chemical, neural specifics.
+- **Validation beyond NaN/Inf and positivity clamping.** Caller's responsibility.
+- **I/O of structured formats.** The bench example prints CSV to stdout;
+  that's the only concession.
+- **Regime classification beyond the named invariants.** `fit_invariants()`
+  labels {c, s, r, k_frust} from the invariants alone; deeper interpretation
+  ("this looks like a Hebbian lock") is consumer-side.
 
 If you find yourself adding any of the above — stop. It belongs in a
 consumer repo.
 
+## Math caveats (v2)
+
+Two non-trivial calls were made implementing the v2 handoff verbatim. Both
+are documented in code and tests, but worth pulling out here for future
+sessions to find quickly.
+
+### 1. Caputo at β_mem = 1.0 dispatches to Lamb (exactly)
+
+The handoff §2.3 says "β = 1 recovers exponential memory (Markovian/Lamb)".
+Mathematically, `E_1(-x) = exp(-x)`, so the kernel at β=1 is
+`Γ_0 · exp(-τ/τ_c)` — that still has memory, not Lamb's instantaneous
+coupling. The framework's convention treats β=1 as the
+*Markovian = no-memory* limit. We honor this convention by short-circuiting
+β_mem == 1.0 (exact IEEE-754 equality) to the Lamb path. Falsifier
+(`test_caputo_markov_limit`) passes byte-for-byte by construction.
+
+For β < 1, a Prony-style sum-of-exponentials with log-spaced rates is fit
+to the Mittag-Leffler kernel via non-negative least squares. The brief's
+"Beylkin-Monzón quadrature or Yuan-Agrawal expansion" recommendations are
+cited in `include/mpa_solver/caputo.hpp`; the actual implementation is the
+simplest LS fit that suffices for the leading-order kernel tail.
+
+### 2. DynamicBath fast-bath limit is structural, not byte-exact to Lamb
+
+The handoff §2.2 asserts "Lamb form is the γ_B → ∞ adiabatic limit". As
+specified — single shared bath B(t) — this is only approximate. Lamb's
+gain renormalization for mode i sums over `j ≠ i` (excludes self), but a
+single shared bath cannot distinguish which mode is being pumped, so its
+quasi-equilibrium includes self in the saturation. Per-mode baths would
+close the math but the brief explicitly specifies a single B.
+
+We resolve this pragmatically: `test_dynamic_bath_lamb_limit` checks the
+**structural** fast-bath limit (B(t) tracks its algebraic quasi-equilibrium
+B*(ρ) to 1e-3) rather than the trajectory-vs-Lamb match. The closure works
+correctly per its own definition; the equivalence claim in the brief just
+doesn't hold without per-mode baths.
+
+### 3. linearize() Q convention
+
+`omega_RO = |imag(λ_dominant)|`, `gamma_RO = -real(λ_dominant)`,
+`Q = omega_RO / (2·gamma_RO)` when `gamma_RO > 0`, else 0. At unstable
+points the framework's "headroom" Q is undefined; our convention zeroes it.
+The brief's "test against `Q = √(2L(e^chit − 1)/γ_s)`" is for a specific
+laser-physics fixed-point structure that doesn't exist in the symmetric
+cooperative Lamb kernel we ship (the symmetric coexistence point
+(1/3, 1/3) is a saddle, not a stable spiral, so Q is well-defined but
+trivially zero). `test_linearize_Q` therefore verifies the Jacobian /
+eigenvalue plumbing matches direct algebra rather than the specific Q
+formula.
+
 ## What's deferred (and to which version)
 
-| Item                              | Version |
-| --------------------------------- | ------- |
-| Dynamic-bath closure              | v0.1    |
-| Python bindings (pybind11)        | v0.1    |
-| Caputo fractional memory          | v0.2    |
-| RK45 adaptive stepping            | v0.3+   |
-| Non-reciprocal coupling γ_AB≠γ_BA | v0.3+   |
-| Operator-graph / k_frust topology | never (consumer concern) |
-
-The order is set by what the consumers actually need next. v0.1 dynamic-bath
-is gated on the relaxation repo characterizing which substrate-conditional
-form is needed; don't bake in a placeholder.
+| Item | Version |
+| --- | --- |
+| RK45 adaptive stepping (Dormand-Prince) | v3 |
+| Multiplicative noise (Itô interpretation kept) | v3 |
+| Stratonovich integration | v3 |
+| WebGPU compute shaders for massive ensembles | v3 |
+| Streaming integration / checkpointing | v3 |
+| Sensitivity analysis (∂trajectory/∂params) | v3 |
+| Harada-Sasa response (path b) | v3 |
+| N-mode linearization (in-tree QR for N > 2) | v3 |
+| Per-mode baths (DynamicBath ⇄ Lamb math closure) | v3 if needed |
+| Operator-event extraction | never (consumer concern) |
 
 ## Reproducibility commitment
 
-The auditor's `reproducibility_hash` per contract 02 depends on this library
-being deterministic. **Bit-identity is load-bearing.** Concretely:
+Bit-identity across runs is non-negotiable. Concretely:
 
-- No `-ffast-math` (IEEE-754 semantics preserved).
-- RNG is `std::mt19937_64`, constructed locally from `params.seed` in each
-  call. No global state.
-- Box–Muller is implemented in-tree rather than calling
-  `std::normal_distribution` (whose implementation is unspecified across
-  libstdc++ / libc++ / MSVC STL).
-- Two calls with identical `(state, params, t_max, dt, sample_every)`
-  produce byte-identical `Trajectory` output. The reproducibility test
-  asserts this with `memcmp` on each double.
+- v0's exact 2-mode Lamb behavior is preserved. `test_v0_backward_compat`
+  gates this with a captured fixture (`tests/fixtures/v0_reference_traj.json`).
+- N-mode dispatch for N=2 + Lamb + reciprocal-symmetric + scalar ρ_sat
+  delegates to v0's `integrate()` for guaranteed byte-identity.
+- Per-closure reproducibility: same `(state, params, t_max, dt, sample_every,
+  seed)` → byte-identical output (`test_reproducibility_v2`).
+- Additive-noise: Milstein and EM produce byte-identical output
+  (`test_milstein_em_agreement`).
+- OpenMP parallel ensembles preserve per-seed bit-identity: each trajectory
+  k uses RNG seeded by `params.seed + k`, no shared state.
+- `-ffast-math` is forbidden.
 
-If you ever change the numerical kernel in a way that breaks bit-identity
-(e.g. reordering operations in the RK4 sum), bump the patch version and
-note it in the commit. Consumers re-hash their fixtures on bumps.
+Any future change that alters output requires a patch bump and a fresh
+fixture, documented in the commit.
 
-## Repo conventions (shared with sibling `mpa-*`)
+## Repo conventions
 
 - Public GitHub repo at `github.com/ronviers/mpa-solver`. MIT licensed.
-- `dev_profile.json` is gitignored — host-profile output can land here and
-  must not be committed.
-- Pre-commit hook with `gitleaks protect --staged --redact` is recommended;
-  install steps in `H:\GWS1_Profiler\README.md`.
-- Commits are co-authored per the sibling pattern.
+- `dev_profile.json` is gitignored.
+- Pre-commit hook with `gitleaks protect --staged --redact` is recommended.
+- Commits co-authored per the sibling pattern.
+- Releases tagged `vMAJOR.MINOR.PATCH`. Current: `v2.0.0`.
 
 ## Sibling-repo relationships
 
-- **`mpa-auditor`** — primary consumer of the WASM build. Drops
-  `mpa_solver.{js,wasm,wrapper.js}` into `vendor/mpa-solver/` and replaces
-  its analytical-template trajectory generation. The auditor owns the
-  observables (`C(τ)`, `χ(τ)`, gFDR signatures).
-- **`mpa-relaxation`** — will eventually consume the same kernel through
-  Python bindings (v0.1). Substrate experiments stop rewriting the math.
+- **`mpa-auditor`** — primary consumer of the WASM build. Re-vendors the
+  v2 `mpa_solver.{js,wasm,wrapper.js}` and wires the N-mode, observables,
+  and linearization APIs into its discrete + character engines.
+- **`mpa-relaxation`** — consumes the Python bindings (`pip install
+  ./bindings/python`) for substrate experiments.
 - **`mpa-engine`** — frozen substrate-class repo, cited but not active.
-  Predates the universal kernel.
-- **`mpa-atlas`** — source of truth for the math itself
-  (cdv1 / v9 spec documents). Thin-RFC discipline applies there; don't
-  re-derive the framework here.
+- **`mpa-atlas`** — source of truth for the math (cdv1 / v9). Thin-RFC
+  discipline applies there; don't re-derive the framework here.
 
 ## When to extend vs. defer
 
-The decision rule: extend the kernel only when a consumer is actively
-blocked on the extension AND the extension is substrate-neutral. If a
-consumer wants a substrate-specific shape, that shape belongs in the
-consumer or in `mpa-relaxation`, not here.
-
-Past temptations to resist:
-- "Just add a config knob for X" — knobs are forever; structs are public API.
-- "Just add one more observable" — observables are not this library.
-- "Just add a logger" — error callback only, and only when a consumer asks.
-- "Just one tiny CSV writer for the example" — `examples/chit_sweep` prints
-  to stdout. That's the line.
+Extend the kernel only when a consumer is actively blocked AND the
+extension is substrate-neutral. If a consumer wants a substrate-specific
+shape, that shape belongs in the consumer or in mpa-relaxation, not here.

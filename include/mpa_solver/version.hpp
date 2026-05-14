@@ -3,10 +3,10 @@
 
 namespace mpa::solver {
 
-constexpr int  MPA_SOLVER_VERSION_MAJOR = 0;
+constexpr int  MPA_SOLVER_VERSION_MAJOR = 2;
 constexpr int  MPA_SOLVER_VERSION_MINOR = 0;
-constexpr int  MPA_SOLVER_VERSION_PATCH = 1;
-constexpr const char* MPA_SOLVER_VERSION_STRING = "0.0.1";
+constexpr int  MPA_SOLVER_VERSION_PATCH = 0;
+constexpr const char* MPA_SOLVER_VERSION_STRING = "2.0.0";
 
 const char* version_string();
 
