@@ -10,6 +10,10 @@ The discipline didn't move: the kernel ships only the *one* observable
 family intrinsic to the framework's central prediction (gFDR signatures).
 Everything else stays in consumer-land.
 
+## Program-level discipline
+
+This repo is a **test apparatus** per [`H:/mpa-central/METHODOLOGY.md`](../mpa-central/METHODOLOGY.md) Cut 4 — numerical kernel + named gFDR observable family. Output rows become Cut 2 evidence when downstream consumers (mpa-conform, mpa-relaxation) carry the pre-registration or calibration record.
+
 ## What lives here
 
 - N-mode RK4 + Euler-Maruyama / Milstein integrators (deterministic and
